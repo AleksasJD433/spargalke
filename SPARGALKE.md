@@ -99,77 +99,144 @@ Po sukūrimo: `chmod +x failai/skriptas.sh`.
 
 ---
 
-## 3. Testo šablonas (kopijuok ir keisk)
+## 3. Testo šablonas (mano stilius: paleisti → KODAS=$? → if)
 
-Taisyklės: kiekviena patikra paleidžia skriptą → `if` → klaidą **skaičiuoja**, `exit` **niekur viduje**.
-Jei teste yra `set -e`: `X=$(skriptas)` su ne 0 kodu **nutraukia testą** → rašyk `X=$(skriptas) || true`.
-Sėkmės pranešimas – tik kai klaidų 0. **Paskutinė eilutė nustato kodą.**
+Kiekviena patikra: **paleisti skriptą → pasiimti kodą ar tekstą → `if` → PASS arba FAIL + 1**.
+`exit` – **tik pačiame gale**. Kiekviena patikra tikrina **VIENĄ** dalyką.
 
 ```bash
 #!/usr/bin/env bash
-cd "$(dirname "$0")"        # testas veikia paleistas iš bet kur (ir iš repo šaknies)
-S=./oras.sh                 # <-- KEISTI: tikrinamas skriptas
-KLAIDA=0
 
-# 1) TEKSTAS (stdout)
-GAUTA=$("$S" 15)
+s=./oras.sh            # <-- KEISTI: tikrinamas skriptas (kelias nuo aplanko, kuriame leidi)
+
+PASS=0
+FAIL=0
+
+# 1) TEKSTAS – ar išveda tai, ko laukiam
+GAUTA=$("$s" 15)
 if [[ "$GAUTA" == "Vėsu" ]]; then
-    echo "✅ 15: $GAUTA"
+        echo "✅ 15: $GAUTA"
+        PASS=$((PASS + 1))
 else
-    echo "❌ 15: laukta Vėsu, gauta $GAUTA"
-    KLAIDA=$((KLAIDA + 1))
+        echo "❌ 15: laukta Vėsu, gauta $GAUTA"
+        FAIL=$((FAIL + 1))
 fi
 
-# 2) IŠĖJIMO KODAS = konkretus skaičius (pvz. be argumento -> 2)
-KODAS=0
-"$S" > /dev/null 2>&1 || KODAS=$?     # || – veikia ir su set -e (testas nenutrūksta)
-if [[ $KODAS -eq 2 ]]; then
-    echo "✅ be argumento: kodas 2"
+# 2) KODAS 0 – su geru argumentu turi pavykti
+"$s" 20 > /dev/null 2>&1
+KODAS=$?
+if [[ "$KODAS" -eq 0 ]]; then
+        echo "✅ su geru argumentu kodas 0"
+        PASS=$((PASS + 1))
 else
-    echo "❌ be argumento: laukta 2, gauta $KODAS"
-    KLAIDA=$((KLAIDA + 1))
+        echo "❌ su geru argumentu kodas $KODAS"
+        FAIL=$((FAIL + 1))
 fi
 
-# 3) INSTRUKCIJA EINA Į STDERR (tvarka svarbi: 2>&1 PRIEŠ >/dev/null)
-KLAIDOS_TEKSTAS=$("$S" 2>&1 >/dev/null) || true   # || true – kad set -e nenutrauktų
-if [[ "$KLAIDOS_TEKSTAS" == Naudojimas* ]]; then      # * be kabučių = „prasideda“
-    echo "✅ instrukcija stderr"
+# 3) KODAS 2 – be argumento turi būti naudojimo klaida
+"$s" > /dev/null 2>&1
+KODAS=$?
+if [[ "$KODAS" -eq 2 ]]; then
+        echo "✅ be argumento kodas 2"
+        PASS=$((PASS + 1))
 else
-    echo "❌ instrukcija stderr: gauta [$KLAIDOS_TEKSTAS]"
-    KLAIDA=$((KLAIDA + 1))
+        echo "❌ be argumento laukta 2, gauta $KODAS"
+        FAIL=$((FAIL + 1))
 fi
 
-# 4) STDOUT TUŠČIAS (pvz. be argumento)
-OUT=$("$S" 2>/dev/null) || true
-if [[ -z "$OUT" ]]; then
-    echo "✅ stdout tuscias"
+# 4) NAUDOJIMAS – instrukcija rodoma (2>&1 pagauna ir stderr)
+OUT=$("$s" 2>&1)
+if [[ "$OUT" == Naudojimas* ]]; then        # * be kabučių = „prasideda“
+        echo "✅ naudojimas veikia"
+        PASS=$((PASS + 1))
 else
-    echo "❌ stdout netuscias: [$OUT]"
-    KLAIDA=$((KLAIDA + 1))
+        echo "❌ naudojimas neveikia: [$OUT]"
+        FAIL=$((FAIL + 1))
 fi
-
-# 5) TURI PAVYKTI (kodas 0) / 6) TURI NEPAVYKTI (kodas ne 0)
-if "$S" 20 > /dev/null 2>&1; then echo "✅ 20 pavyksta"; else echo "❌ 20 nepavyko"; KLAIDA=$((KLAIDA + 1)); fi
-if ! "$S" a b > /dev/null 2>&1; then echo "✅ 2 argumentai atmesti"; else echo "❌ 2 argumentai priimti"; KLAIDA=$((KLAIDA + 1)); fi
 
 # --- PABAIGA ---
-if [[ $KLAIDA -eq 0 ]]; then
-    echo "Ribų patikros pavyko"
+echo "islaikyta $PASS/$((PASS + FAIL))"
+
+if [[ $FAIL -eq 0 ]]; then
+        echo "Ribų patikros pavyko"         # sėkmės pranešimas TIK čia (jei užduotis jo prašo)
+        exit 0
+else
+        exit 1                              # => CI raudonas
 fi
-[[ $KLAIDA -eq 0 ]]          # 0 klaidų -> kodas 0, kitaip 1  (=> CI raudonas)
 ```
 
-Kitos patikros, kurių gali prireikti:
+**Kurią patikrą imti** (keiti tik paleidimo eilutę ir sąlygą):
+
+| Užduotis sako | Paleidimas | Sąlyga |
+|---|---|---|
+| „turi išvesti X“ | `GAUTA=$("$s" arg)` | `[[ "$GAUTA" == "X" ]]` |
+| „turi pavykti“ | `"$s" arg > /dev/null 2>&1; KODAS=$?` | `[[ "$KODAS" -eq 0 ]]` |
+| „turi grąžinti 1 / 2“ | tas pats | `-eq 1` / `-eq 2` |
+| „rodo naudojimo instrukciją“ | `OUT=$("$s" 2>&1)` | `[[ "$OUT" == Naudojimas* ]]` |
+| „instrukcija eina į **stderr**“ | `OUT=$("$s" 2>&1 >/dev/null)` | `[[ "$OUT" == Naudojimas* ]]` |
+| „stdout tuščias“ | `OUT=$("$s" 2>/dev/null)` | `[[ -z "$OUT" ]]` |
+| „sukuria failą“ | `"$s" arg > /dev/null` | `[[ -f failas.txt ]]` |
+| „faile yra eilutė“ | `"$s" arg > /dev/null` | `grep -q "tekstas" failas.txt` |
+
+⚠️ **Argumentų skaičius turi būti teisingas!** „Neegzistuojančio aplanko“ patikrai – `"$s" nera a.txt b.txt` (3 argumentai).
+Su 1 argumentu suveiktų naudojimo instrukcija, ir testas praeitų dėl kitos priežasties.
+
+Dėstytojo užrašymas `KODAS=0` → `"$s" 2>/dev/null || KODAS=$?` daro **tą patį** kaip `"$s" ...; KODAS=$?`.
+Jei užduotyje / užuominoje parašyta būtent taip – rašyk taip. (`||` reikalingas tik jei teste yra `set -e`.)
+
+Patikrinti testą: `./testas.sh; echo $?` – su **sugadintu** skriptu turi būti ❌ ir `1`, su geru – visi ✅ ir `0`.
+Derinimas: `bash -x ./testas.sh` (rodo kiekvieną komandą su reikšmėmis).
+
+### Pavyzdys: mano `projekto-patikra-testas.sh` (veikė)
 
 ```bash
-[[ -f "rezultatas.txt" ]]               # failas sukurtas
-grep -q "tekstas" rezultatas.txt        # failo viduje yra eilutė (kodas 0 = rasta)
-[[ "$GAUTA" == *"dalis"* ]]             # tekste yra dalis
-[[ $(wc -l < failas.txt) -eq 3 ]]       # failas turi 3 eilutes
-```
+#!/usr/bin/env bash
 
-Patikrinti testą: `./ribu-testas.sh; echo $?` – su **sugadintu** skriptu turi būti ❌ ir `1`, su geru – visi ✅ ir `0`.
-Derinimas: `bash -x ./testas.sh` (rodo kiekvieną komandą su reikšmėmis).
+s=./projekto-patikra.sh
+
+PASS=0
+FAIL=0
+
+# aplankas ir abu failai yra -> laukiam 0
+"$s" projektas config.txt README.md > /dev/null
+KODAS=$?
+if [[ "$KODAS" -eq 0 ]]; then
+        echo "✅ failo ir aplanko patikrinimas sekmingas"
+        PASS=$((PASS + 1))
+else
+        echo "❌ failo ir aplanko patikrinimas nesekmingas"
+        FAIL=$((FAIL + 1))
+fi
+
+# aplanko nėra (3 argumentai!) -> laukiam 1
+"$s" nera config.txt README.md > /dev/null
+KODAS=$?
+if [[ "$KODAS" -eq 1 ]]; then
+        echo "✅ neegzistuojancio aplanko patikra veikia"
+        PASS=$((PASS + 1))
+else
+        echo "❌ neegzistuojancio aplanko patikra neveikia"
+        FAIL=$((FAIL + 1))
+fi
+
+# per mažai argumentų -> naudojimo instrukcija
+OUT=$("$s" projekta 2>&1)
+if [[ "$OUT" == Naudojimas* ]]; then
+        echo "✅ naudojimas veikia"
+        PASS=$((PASS + 1))
+else
+        echo "❌ naudojimas neegzistuoja"
+        FAIL=$((FAIL + 1))
+fi
+
+echo "islaikyta $PASS/$((PASS + FAIL))"
+
+if [[ $FAIL -eq 0 ]]; then
+        exit 0
+else
+        exit 1
+fi
+```
 
 ---
 
@@ -221,6 +288,63 @@ YAML taisyklės:
 - Vietoj `chmod`: `run: bash ./x.sh`. Arba `git update-index --chmod=+x failai/x.sh` + commit.
 - Su `push` + `pull_request` kiekvienas darbas PR'e rodomas **du kartus** – tai normalu.
 - Visi failai `.github/workflows/` pasileidžia po push – seną nereikalingą ištrink.
+
+
+### Mano išspręsti workflow pavyzdžiai
+
+**A) Vienas darbas, keli testai skirtinguose aplankuose** (`ci-uzduotys.yml`) – žingsniai vyksta **iš eilės**, nepavykus vienam, kiti nebevykdomi:
+
+```yaml
+name: ci-vaisiai
+on: push
+
+jobs:
+  patikros:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Parsisiusti repozitorija
+        uses: actions/checkout@v6
+      - name: Paleisti prekes-testas skripta
+        run: ./prekes-testas.sh
+        working-directory: failai/prekes
+      - name: Paleisti vaisiai-testas skripta
+        run: ./vaisiai-testas.sh
+        working-directory: failai/vaisiai
+```
+
+**B) Keli darbai lygiagrečiai + vienas laukia visų** (`uzduotys.yml`):
+
+```yaml
+name: Uzduotys
+on: push
+
+jobs:
+  task1:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Task 1"
+  task2:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Task 2"
+  task3:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Task 3"
+  diegimas:
+    needs: [task1, task2, task3]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Diegimas"
+```
+
+| Noriu | Kaip |
+|---|---|
+| testai vienas po kito, viename darbe | A: keli `- name/run` po vienu `steps:` |
+| testai atskirai, kiekvienas savo ✓/X | B: atskiri darbai (kiekvienam savo `checkout`!) |
+| vienas darbas laukia kitų | `needs: [id1, id2]` |
+| ir per PR | `on:` → `push:` ir `pull_request:` (kaip skyriuje 4 viršuje) |
+
 
 ---
 
