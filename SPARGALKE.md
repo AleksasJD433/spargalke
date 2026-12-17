@@ -97,6 +97,66 @@ if [[ -z "$(git status --porcelain)" ]]; then echo "nera ka commitinti"; exit 0;
 
 Po sukūrimo: `chmod +x failai/skriptas.sh`.
 
+### Skaičiuotuvas: funkcijos + source + case (patikrinta, veikia)
+
+`lib/formules.sh`:
+```bash
+sum()      { echo $(( "$1" + "$2" )); }
+subtract() { echo $(( "$1" - "$2" )); }
+multiply() { local mult=$(( "$1" * "$2" )); echo "$mult"; }
+divide() {
+    if [[ "$2" -eq 0 ]]; then          # -eq, NE == (kitaip "00" praslysta)
+        echo "Dalyba 0 negalima" >&2
+        exit 2                         # exit funkcijoje baigia VISĄ skriptą
+    fi
+    echo $(( "$1" / "$2" ))            # tik sveikieji: 7/2 = 3
+}
+```
+
+`calc.sh`:
+```bash
+#!/usr/bin/env bash
+source "$(dirname "$0")/lib/formules.sh" || exit 1    # source – funkcijos į ŠĮ bash'ą
+
+if [[ $# -ne 3 ]]; then
+    echo "Naudojimas: $0 <sum|sub|mult|div> <num> <num>" >&2
+    exit 2
+fi
+
+pasirinkimas="$1"
+shift                                      # lieka tik skaičiai
+
+for num in "$@"; do
+    if ! [[ "$num" =~ ^-?[0-9]+$ ]]; then  # ! – klaida, kai NETINKA
+        echo "Skaicius nera sveikas: $num" >&2
+        exit 2
+    fi
+done
+
+case "$pasirinkimas" in
+    sum)  sum "$@" ;;
+    sub)  subtract "$@" ;;
+    mult) multiply "$@" ;;
+    div)  divide "$@" ;;
+    *)    echo "Naudojimas: $0 <sum|sub|mult|div> <num> <num>" >&2
+          exit 2 ;;
+esac
+```
+`sum 3 4` → 7 · `div 7 2` → 3 · `div 5 0` → klaida, 2 · `sum a b` → klaida, 2 · `pow 2 3` → instrukcija, 2.
+
+- `local x` – tik funkcijoje · `return N` – iš funkcijos · `exit N` – iš viso skripto.
+- `./lib/formules.sh` (be `source`) paleistų atskirai – funkcijos dingtų.
+- Derinimas: `set -x`; `PS4="[debug] "` pakeičia `+` priešdėlį.
+
+### cut / tr
+```bash
+echo "$PATH" | cut -d ":" -f 1        # 1-as laukas
+echo "$PATH" | cut -d ":" -f 1-3      # 1–3 (sujungti dvitaškiu)
+echo "$PATH" | cut -d ":" -f -3       # nuo pradžios iki 3
+echo "$PATH" | tr ":" "\n"            # kiekvienas kelias atskiroje eilutėje
+echo "$PATH" | tr ":" "\n" | wc -l    # kiek kelių
+```
+
 ---
 
 ## 3. Testo šablonas (mano stilius: paleisti → KODAS=$? → if)
@@ -393,6 +453,8 @@ Tiesiai į main (kai užduotis taip sako): `git add . && git commit -m "..." && 
 ```bash
 gh run list                        # paleidimai + ID + ✓/X
 gh run view <ID>                   # vienas paleidimas: darbai, žingsniai
+gh run view --verbose              # pasirinkti iš sąrašo, visi žingsniai su ✓/X, anotacijos
+gh run view <ID> --log | grep "Paleisti"   # tik vieno žingsnio eilutės
 gh run view <ID> --log             # visas log'as
 gh run view <ID> --log-failed      # tik nepavykę žingsniai
 gh run view <ID> --log | grep -E "❌|Error"
@@ -432,6 +494,16 @@ Kodai: `0` pavyko · `1` klaida · `2` blogas naudojimas · `126` nėra `+x` · 
 `$?` imk **iškart** po komandos. `$#` – argumentų skaičius, `$0` – skripto vardas, `"$@"` – visi argumentai.
 
 Kintamieji: `x="reikšmė"` (be tarpų prie `=`), naudoti `"$x"` (su `$` ir kabutėmis).
+
+| Bash parinktis | Ką daro |
+|---|---|
+| `bash -c 'komandos'` | paleidžia komandas iš eilutės (mini skriptas); po jo `a b` → `$0`=a, `$1`=b |
+| `bash -n f.sh` | tik tikrina sintaksę, **nepaleidžia** (randa trūkstamą `fi`) |
+| `bash -x f.sh` / `set -x` | rodo kiekvieną komandą su `+` ir tikromis reikšmėmis (derinimas) |
+| `bash -e` / `set -e` | sustoja prie pirmos klaidos (bet ne `if`, `\|\|`, `&&`, `!` viduje) |
+| `bash -u` / `set -u` | nenustatytas kintamasis = klaida |
+| `set -o pipefail` | vamzdis nepavyksta, jei nepavyko bet kuri jo dalis |
+| `set -euo pipefail` | „griežtas režimas“ – visi trys kartu |
 
 ---
 
